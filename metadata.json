@@ -1,0 +1,6 @@
+{
+  "name": "SQ11 Pro",
+  "description": "Aplikasi kontrol dan live streaming Wi-Fi latensi rendah untuk action cam mini SQ11 (chipset Generalplus GPCV4247). Kompatibel Android 7 hingga Android 16 dengan protokol GPSOCKET, RTSP/RTP-MJPEG, HTTP MJPEG, galeri kartu SD, dan diagnostik jaringan real-time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
