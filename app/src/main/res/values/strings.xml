@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">SQ11 Pro</string>
+    <string name="nav_monitor">Monitor</string>
+    <string name="nav_gallery">Galeri</string>
+    <string name="nav_settings">Setelan</string>
+    <string name="nav_diagnostics">Diagnostik</string>
+    <string name="cd_camera_hero">Ilustrasi kamera aksi mini SQ11</string>
+    <string name="cd_gallery_empty">Belum ada media tersimpan</string>
+    <string name="cd_record_button">Mulai atau hentikan perekaman video</string>
+    <string name="cd_shutter_photo">Ambil foto kamera</string>
+    <string name="cd_snapshot_local">Simpan tangkapan layar ke galeri ponsel</string>
+    <string name="cd_toggle_grid">Ubah garis bantu komposisi</string>
+    <string name="cd_toggle_flip">Balik tampilan kamera</string>
+    <string name="cd_toggle_rotate">Putar tampilan 90 derajat</string>
+    <string name="cd_toggle_fullscreen">Mode layar penuh lanskap</string>
+    <string name="cd_toggle_audio">Aktifkan atau bisukan mikrofon kamera</string>
+    <string name="cd_scan_camera">Pindai kamera SQ11 di jaringan Wi-Fi</string>
+    <string name="cd_wifi_connect">Hubungkan ke Wi-Fi kamera</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_download_media">Unduh ke galeri ponsel</string>
+    <string name="cd_delete_media">Hapus berkas</string>
+    <string name="cd_share_media">Bagikan berkas</string>
+    <string name="cd_refresh">Segarkan</string>
+    <string name="cd_copy_log">Salin log diagnostik</string>
+    <string name="cd_clear_log">Bersihkan log diagnostik</string>
+</resources>
