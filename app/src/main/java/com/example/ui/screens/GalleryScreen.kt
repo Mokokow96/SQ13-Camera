@@ -86,12 +86,13 @@ fun GalleryScreen(
     onRefreshSd: () -> Unit,
     onRefreshLocal: () -> Unit,
     onDownloadSdItem: (CameraMediaItem) -> Unit,
+    onPlaySdItem: (CameraMediaItem) -> Unit = {},
     onDeleteSdItem: (Int, CameraMediaItem) -> Unit,
     onDeleteLocalItem: (LocalMediaItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedSource by remember { mutableIntStateOf(1) } // 0 = SD Card, 1 = Saved on Phone
+    var selectedSource by remember { mutableIntStateOf(0) } // 0 = SD Card, 1 = Saved on Phone
     var filter by remember { mutableStateOf(MediaFilter.ALL) }
     var pendingDeleteLocal by remember { mutableStateOf<LocalMediaItem?>(null) }
     var pendingDeleteSd by remember { mutableStateOf<Pair<Int, CameraMediaItem>?>(null) }
@@ -223,7 +224,7 @@ fun GalleryScreen(
                 } else if (filteredSd.isEmpty()) {
                     GalleryEmptyState(
                         title = "Kartu SD Belum Terbaca",
-                        subtitle = "Pastikan kamera SQ11 terhubung ke port GPSOCKET 8081 lalu tekan tombol Segarkan."
+                        subtitle = "Pastikan kamera SQ13 terhubung ke port GPSOCKET 8081 lalu tekan tombol Segarkan."
                     )
                 } else {
                     LazyColumn(
@@ -269,6 +270,9 @@ fun GalleryScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                        if (item.index >= 0) {
+                                            androidx.compose.material3.FilledIconButton(onClick = { onPlaySdItem(item) }) { Text(if (item.isVideo) "▶" else "👁") }
+                                        }
                                         IconButton(onClick = { onDownloadSdItem(item) }) {
                                             Icon(
                                                 Icons.Filled.Download,
@@ -303,7 +307,7 @@ fun GalleryScreen(
                 if (filteredLocal.isEmpty()) {
                     GalleryEmptyState(
                         title = "Belum Ada Media Tersimpan",
-                        subtitle = "Snapshot dari live viewfinder dan klip unduhan SD Card disimpan aman di folder SQ11 Cam."
+                        subtitle = "Snapshot dari live viewfinder dan klip unduhan SD Card disimpan aman di folder SQ13 Cam."
                     )
                 } else {
                     LazyVerticalGrid(
@@ -380,7 +384,7 @@ fun GalleryScreen(
                                                     putExtra(Intent.EXTRA_STREAM, item.uri)
                                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                 }
-                                                runCatching { context.startActivity(Intent.createChooser(share, "Bagikan media SQ11")) }
+                                                runCatching { context.startActivity(Intent.createChooser(share, "Bagikan media SQ13")) }
                                             }
                                         ) {
                                             Icon(

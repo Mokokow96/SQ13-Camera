@@ -104,6 +104,10 @@ class WifiNetworkManager(private val context: Context) {
         }
     }
 
+    fun bindDatagram(socket: java.net.DatagramSocket) {
+        runCatching { (activeWifiNetwork ?: findExistingWifiNetwork())?.bindSocket(socket) }
+    }
+
     fun createBoundSocket(connectTimeoutMs: Int = 2500, host: String, port: Int): Socket {
         val net = activeWifiNetwork ?: findExistingWifiNetwork()
         val socket = net?.socketFactory?.createSocket() ?: Socket()

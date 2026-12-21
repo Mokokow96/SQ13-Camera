@@ -1,10 +1,10 @@
 <resources>
-    <string name="app_name">SQ11 Pro</string>
+    <string name="app_name">SQ13 Pro</string>
     <string name="nav_monitor">Monitor</string>
     <string name="nav_gallery">Galeri</string>
     <string name="nav_settings">Setelan</string>
     <string name="nav_diagnostics">Diagnostik</string>
-    <string name="cd_camera_hero">Ilustrasi kamera aksi mini SQ11</string>
+    <string name="cd_camera_hero">Ilustrasi kamera aksi mini SQ13</string>
     <string name="cd_gallery_empty">Belum ada media tersimpan</string>
     <string name="cd_record_button">Mulai atau hentikan perekaman video</string>
     <string name="cd_shutter_photo">Ambil foto kamera</string>
@@ -14,7 +14,7 @@
     <string name="cd_toggle_rotate">Putar tampilan 90 derajat</string>
     <string name="cd_toggle_fullscreen">Mode layar penuh lanskap</string>
     <string name="cd_toggle_audio">Aktifkan atau bisukan mikrofon kamera</string>
-    <string name="cd_scan_camera">Pindai kamera SQ11 di jaringan Wi-Fi</string>
+    <string name="cd_scan_camera">Pindai kamera SQ13 di jaringan Wi-Fi</string>
     <string name="cd_wifi_connect">Hubungkan ke Wi-Fi kamera</string>
     <string name="cd_back">Kembali</string>
     <string name="cd_download_media">Unduh ke galeri ponsel</string>

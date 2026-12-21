@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "SQ11 Pro"
+rootProject.name = "SQ13 Pro"
 
 include(":app")

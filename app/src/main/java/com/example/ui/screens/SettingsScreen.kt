@@ -260,7 +260,7 @@ fun SettingsScreen(
 
             // Camera Hardware Menu (GPSOCKET Mode 0x04)
             ProSectionCard(
-                title = "Kontrol Perangkat Keras SQ11",
+                title = "Kontrol Perangkat Keras SQ13",
                 icon = Icons.Filled.Tune,
                 trailing = {
                     Text(
@@ -390,7 +390,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 SettingsToggleRow(
                     title = "Kunci Trafik ke Wi-Fi Kamera",
-                    subtitle = "Wajib aktif agar data seluler 4G/5G tidak memutus koneksi lokal SQ11",
+                    subtitle = "Wajib aktif agar data seluler 4G/5G tidak memutus koneksi lokal SQ13",
                     checked = settings.bindWifiNetwork,
                     onCheckedChange = onToggleBindWifi
                 )
@@ -425,7 +425,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showFormatConfirm = false },
             title = { Text("Format Kartu SD?") },
-            text = { Text("Semua video dan foto di Kartu SD kamera SQ11 akan terhapus permanen.") },
+            text = { Text("Semua video dan foto di Kartu SD kamera SQ13 akan terhapus permanen.") },
             confirmButton = {
                 TextButton(onClick = {
                     showFormatConfirm = false
@@ -442,7 +442,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showPowerOffConfirm = false },
             title = { Text("Matikan Kamera?") },
-            text = { Text("Kirim perintah Power Off ke kamera SQ11 melalui GPSOCKET?") },
+            text = { Text("Kirim perintah Power Off ke kamera SQ13 melalui GPSOCKET?") },
             confirmButton = {
                 TextButton(onClick = {
                     showPowerOffConfirm = false

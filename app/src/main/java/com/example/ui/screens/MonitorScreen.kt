@@ -168,7 +168,7 @@ fun MonitorScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SQ11 Pro",
+                        text = "SQ13 Pro",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -451,7 +451,7 @@ fun MonitorScreen(
                             }
                             else -> {
                                 Text(
-                                    text = "Siap Menghubungkan SQ11",
+                                    text = "Siap Menghubungkan SQ13",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White
                                 )
@@ -459,7 +459,7 @@ fun MonitorScreen(
                                     text = if (networkInfo.isWifiConnected) {
                                         "Wi-Fi aktif${networkInfo.ssid?.let { ": $it" } ?: ""} · Gateway ${networkInfo.gatewayIp ?: settings.hostIp}"
                                     } else {
-                                        "Sambungkan ponsel ke hotspot Wi-Fi kamera SQ11"
+                                        "Sambungkan ponsel ke hotspot Wi-Fi kamera SQ13"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.82f)
@@ -583,7 +583,7 @@ fun MonitorScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf("SQ11", "SQ13", "SQ23", "JH-", "SportsDV", "DV-").forEach { prefix ->
+                            listOf("SQ13", "SQ13", "SQ23", "JH-", "SportsDV", "DV-").forEach { prefix ->
                                 Surface(
                                     onClick = { onConnectPrefix(prefix) },
                                     shape = RoundedCornerShape(10.dp),

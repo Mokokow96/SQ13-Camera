@@ -63,7 +63,7 @@ object GpSocketCodec {
     const val CMD_PLAYBACK_GET_THUMBNAIL = 0x04
     const val CMD_PLAYBACK_GET_RAW_DATA = 0x05
     const val CMD_PLAYBACK_STOP = 0x06
-    const val CMD_PLAYBACK_DELETE_FILE = 0x07
+    const val CMD_PLAYBACK_DELETE_FILE = 0x08
 
     // Menu Mode Commands (0x04)
     const val CMD_MENU_GET_PARAMETER = 0x00
@@ -155,8 +155,9 @@ object GpSocketCodec {
     }
 
     fun buildSetMenuParam(menuId: Int, valueIndex: Int): ByteArray {
-        val buf = ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
+        val buf = ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN)
         buf.putInt(menuId)
+        buf.put(1.toByte())
         buf.put(valueIndex.toByte())
         return buildCommand(MODE_MENU, CMD_MENU_SET_PARAMETER, buf.array())
     }
@@ -222,6 +223,8 @@ object GpSocketCodec {
         val payloadLen = headerBuf.short.toInt() and 0xFFFF
 
         if (payloadLen > maxPayloadBytes) return null
+        // NAK: dua byte ini adalah kode galat, bukan panjang data
+        if (type == TYPE_NAK) return Packet(type, mode, cmdId)
         val payload = if (payloadLen > 0) readExact(input, payloadLen) ?: return null else ByteArray(0)
         return Packet(type = type, mode = mode, cmdId = cmdId, payload = payload)
     }
@@ -268,6 +271,42 @@ object GpSocketCodec {
         )
     }
 
+    /** Status GoPlus: [mode][bit0 rekam, bit1 audio][streaming][baterai 0..4][adaptor] */
+    fun parseGoPlusStatus(p: ByteArray, current: CameraStatus): CameraStatus {
+        if (p.size < 4) return current
+        fun u(i: Int) = p[i].toInt() and 0xFF
+        val mode = u(0)
+        val level = u(2) and 0x7F
+        val at = if (mode == 1) 10 else 5
+        val remain = if (p.size >= at + 4) (0..3).fold(0L) { a, i -> a or (u(at + i).toLong() shl (8 * i)) } else null
+        return current.copy(
+            mode = if (mode == 1) CameraMode.PHOTO else CameraMode.VIDEO,
+            isRecording = mode == 0 && u(1) and 1 != 0,
+            audioEnabled = u(1) and 2 != 0,
+            batteryPercent = if (level <= 4) level * 25 else null,
+            isCharging = level == 5 || u(3) and 1 != 0,
+            remainSeconds = if (mode == 0) remain else current.remainSeconds
+        )
+    }
+
+    /** Daftar nama GoPlus: [jumlah] lalu record 13 byte (tipe, indeks, waktu, ukuran KB). */
+    fun parseNameList(p: ByteArray): List<CameraMediaItem> {
+        if (p.isEmpty()) return emptyList()
+        fun u(i: Int) = p[i].toInt() and 0xFF
+        val size = if (u(0) > 0) maxOf(13, (p.size - 1) / u(0)) else 13
+        return (0 until u(0)).map { 1 + it * size }.filter { it + 13 <= p.size }.map { o ->
+            val photo = p[o].toInt().toChar().uppercaseChar() == 'J'
+            val index = u(o + 1) or (u(o + 2) shl 8)
+            val kb = (0..3).fold(0L) { a, i -> a or (u(o + 9 + i).toLong() shl (8 * i)) }
+            val name = if (photo) "PICT%04d.jpg".format(index) else "MOVI%04d.avi".format(index)
+            CameraMediaItem(
+                id = "${index}_$name", name = name, path = name, isVideo = !photo,
+                sizeBytes = kb * 1024, downloadUrl = "gp:$index", index = index,
+                timestampText = "20%02d-%02d-%02d %02d:%02d".format(u(o + 3), u(o + 4), u(o + 5), u(o + 6), u(o + 7))
+            )
+        }
+    }
+
     /**
      * Parses GPCV4247 Playback file list payload (variable ASCII/null-terminated filename records).
      */
@@ -311,6 +350,15 @@ object GpSocketCodec {
             if (id.isNotEmpty() && name.isNotEmpty()) {
                 result.add(MenuOption(id = id, name = name, currentValue = cur, options = opts))
             }
+        }
+        // Format XML GoPlus: <Setting><Name/><ID/>...<Value><Name/><ID/></Value></Setting>
+        val flags = setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+        fun tag(x: String, t: String) = Regex("<$t>(.*?)</$t>", flags).find(x)?.groupValues?.get(1)?.trim().orEmpty()
+        for (m in Regex("<Setting>(.*?)</Setting>", flags).findAll(xmlText)) {
+            val x = m.groupValues[1]
+            val head = x.substringBefore("<Values>")
+            val opts = Regex("<Value>(.*?)</Value>", flags).findAll(x).map { tag(it.value, "ID") to tag(it.value, "Name") }.toList()
+            result.add(MenuOption(id = tag(head, "ID"), name = tag(head, "Name"), currentValue = tag(x, "Default"), options = opts))
         }
         return result
     }

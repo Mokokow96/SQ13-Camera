@@ -29,6 +29,90 @@ class GpSocketClient(
     var connectedHost: String? = null
         private set
 
+    /** true = firmware lama yang memakai 2 byte panjang pada perintah. */
+    @Volatile var legacyFraming = false
+        private set
+
+    private fun wire(p: ByteArray) =
+        if (legacyFraming) p else (p.copyOfRange(0, 12) + p.copyOfRange(14, p.size)).also {
+            // SetMode GoPlus: 0=Video, 1=Foto, 2=Playback (konstanta internal mulai dari 1)
+            if (it[10].toInt() == 0 && it[11].toInt() == 0 && it.size > 12) it[12] = (it[12] - 1).toByte()
+        }
+
+    /** Deteksi otomatis format perintah: standar GoPlus dulu, lalu format lama. */
+    suspend fun detectFraming(host: String, port: Int): Boolean {
+        for (legacy in listOf(false, true)) {
+            legacyFraming = legacy
+            if (!connect(host, port, 2200)) return false
+            val r = sendCommand(GpSocketCodec.buildGetStatus(), "DeteksiFormat(legacy=$legacy)", 1500).getOrNull()
+            if (r?.isAck == true) {
+                // Wajib di SDK Generalplus: kirim 4 byte acak sesudah tersambung
+                sendCommand(GpSocketCodec.buildCommand(GpSocketCodec.MODE_GENERAL, GpSocketCodec.CMD_GENERAL_AUTH_DEVICE,
+                    kotlin.random.Random.nextBytes(4)), "AuthDevice")
+                return true
+            }
+        }
+        legacyFraming = false
+        return connect(host, port, 2200)
+    }
+
+    /** Kirim perintah lalu kumpulkan paket ACK lanjutan sampai kosong / diam. */
+    private suspend fun collect(cmd: ByteArray, label: String, sink: (ByteArray) -> Unit): Boolean =
+        withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                val s = socket; val out = output; val inp = input
+                if (s == null || out == null || inp == null) return@withLock false
+                var got = false
+                try {
+                    s.soTimeout = 4000
+                    out.write(wire(cmd)); out.flush()
+                    while (true) {
+                        val p = GpSocketCodec.readPacket(inp) ?: break
+                        if (p.mode != cmd[10].toInt() || p.cmdId != cmd[11].toInt()) continue
+                        if (p.isNak) break
+                        if (p.payload.isEmpty()) break
+                        sink(p.payload); got = true
+                        s.soTimeout = 900
+                    }
+                } catch (_: java.net.SocketTimeoutException) {
+                } catch (e: Exception) {
+                    onLog(LogDirection.ERROR, "GPSOCKET", "$label gagal: ${e.message}", null); got = false
+                }
+                got
+            }
+        }
+
+    suspend fun downloadRaw(index: Int, target: java.io.File): Boolean {
+        sendCommand(GpSocketCodec.buildSetMode(GpSocketCodec.MODE_PLAYBACK), "SetMode(PLAYBACK)")
+        val arg = byteArrayOf(index.toByte(), (index shr 8).toByte())
+        val ok = target.outputStream().use { o ->
+            collect(GpSocketCodec.buildCommand(GpSocketCodec.MODE_PLAYBACK, GpSocketCodec.CMD_PLAYBACK_GET_RAW_DATA, arg), "GetRawData") { o.write(it) }
+        }
+        prepareLivePreview()
+        return ok
+    }
+
+    /** null = kamera tidak menjawab daftar berkas. */
+    private suspend fun readNameList(): List<CameraMediaItem>? {
+        val c = sendCommand(GpSocketCodec.buildGetFileCount(), "GetFileCount()").getOrNull()
+        if (c == null || !c.isAck || c.payload.size < 2) return null
+        val total = (c.payload[0].toInt() and 0xFF) or ((c.payload[1].toInt() and 0xFF) shl 8)
+        val all = LinkedHashMap<Int, CameraMediaItem>()
+        var next = 0
+        var first = true
+        while (all.size < total) {
+            val arg = byteArrayOf(if (first) 1 else 0, next.toByte(), (next shr 8).toByte())
+            val r = sendCommand(GpSocketCodec.buildCommand(GpSocketCodec.MODE_PLAYBACK, GpSocketCodec.CMD_PLAYBACK_GET_FILE_LIST, arg), "GetNameList($next)", 4500).getOrNull()
+            val page = if (r?.isAck == true) GpSocketCodec.parseNameList(r.payload) else emptyList()
+            val before = all.size
+            page.forEach { all[it.index] = it }
+            if (all.size == before) break
+            next = page.last().index
+            first = false
+        }
+        return if (total > 0 && all.isEmpty()) null else all.values.toList()
+    }
+
     val isConnected: Boolean
         get() = socket?.let { it.isConnected && !it.isClosed } == true
 
@@ -93,10 +177,17 @@ class GpSocketClient(
             try {
                 s.soTimeout = timeoutMs
                 onLog(LogDirection.TX, "GPSOCKET", label, packetBytes.toHex(32))
-                out.write(packetBytes)
+                while (inp.available() > 0) inp.skip(inp.available().toLong())
+                out.write(wire(packetBytes))
                 out.flush()
 
-                val response = GpSocketCodec.readPacket(inp)
+                var reply = GpSocketCodec.readPacket(inp)
+                var skipped = 0
+                while (reply != null && skipped++ < 64 &&
+                    (reply.mode != packetBytes[10].toInt() || reply.cmdId != packetBytes[11].toInt())) {
+                    reply = GpSocketCodec.readPacket(inp)
+                }
+                val response = reply?.takeIf { it.mode == packetBytes[10].toInt() && it.cmdId == packetBytes[11].toInt() }
                     ?: return@withLock Result.failure(IllegalStateException("Respons kosong dari kamera"))
                 onLog(
                     if (response.isNak) LogDirection.WARN else LogDirection.RX,
@@ -127,17 +218,15 @@ class GpSocketClient(
         val res = sendCommand(GpSocketCodec.buildGetStatus(), "GetDeviceStatus()")
         val rtt = (System.currentTimeMillis() - start).coerceAtLeast(1L)
         return res.fold(
-            onSuccess = { pkt -> GpSocketCodec.parseDeviceStatus(pkt.payload, current) to rtt },
+            onSuccess = { pkt -> (if (legacyFraming) GpSocketCodec.parseDeviceStatus(pkt.payload, current) else GpSocketCodec.parseGoPlusStatus(pkt.payload, current)) to rtt },
             onFailure = { current to null }
         )
     }
 
     suspend fun fetchMenuXml(): List<MenuOption> {
-        val res = sendCommand(GpSocketCodec.buildGetParameterFile(), "GetParameterFile(XML)", timeoutMs = 4000)
-        return res.getOrNull()?.let { pkt ->
-            val xml = String(pkt.payload, StandardCharsets.UTF_8)
-            GpSocketCodec.parseMenuXml(xml)
-        } ?: emptyList()
+        val xml = java.io.ByteArrayOutputStream()
+        collect(GpSocketCodec.buildGetParameterFile(), "GetParameterFile(XML)") { xml.write(it) }
+        return GpSocketCodec.parseMenuXml(xml.toString("UTF-8"))
     }
 
     suspend fun toggleRecord(host: String, streamPort: Int, useCgiFallback: Boolean): Boolean {
@@ -182,11 +271,17 @@ class GpSocketClient(
     }
 
     suspend fun fetchFileList(host: String, streamPort: Int): List<CameraMediaItem> {
+        if (isConnected && !legacyFraming) {
+            sendCommand(GpSocketCodec.buildSetMode(GpSocketCodec.MODE_PLAYBACK), "SetMode(PLAYBACK)")
+            val names = readNameList()
+            prepareLivePreview()
+            if (names != null) return names
+        }
         if (isConnected) {
             sendCommand(GpSocketCodec.buildSetMode(GpSocketCodec.MODE_PLAYBACK), "SetMode(PLAYBACK)")
             sendCommand(GpSocketCodec.buildGetFileCount(), "GetFileCount()")
             val res = sendCommand(GpSocketCodec.buildGetFileList(0, 60), "GetFileList()", timeoutMs = 4500)
-            sendCommand(GpSocketCodec.buildSetMode(GpSocketCodec.MODE_RECORD), "SetMode(RECORD)")
+            prepareLivePreview()
             val parsed = res.getOrNull()?.let { GpSocketCodec.parseFileList(it.payload, host, streamPort) }
             if (!parsed.isNullOrEmpty()) return parsed
         }
@@ -247,7 +342,7 @@ class GpSocketClient(
         }
 
     /**
-     * Probes TCP ports on a single host to identify SQ11 / GPCV4247 cameras and measure RTT.
+     * Probes TCP ports on a single host to identify SQ13 / GPCV4247 cameras and measure RTT.
      */
     suspend fun probeHost(ip: String, ports: List<Pair<Int, String>>, timeoutMs: Int = 550): HostScanResult =
         withContext(Dispatchers.IO) {

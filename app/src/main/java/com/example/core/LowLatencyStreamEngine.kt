@@ -176,7 +176,8 @@ class LowLatencyStreamEngine(
         var rtpSocket: DatagramSocket? = null
         var rtspSocket: Socket? = null
         try {
-            rtpSocket = DatagramSocket(0).apply {
+            rtpSocket = ((50000..50100 step 2).firstNotNullOfOrNull { runCatching { DatagramSocket(it) }.getOrNull() } ?: DatagramSocket(0)).apply {
+                networkManager.bindDatagram(this)
                 receiveBufferSize = 256 * 1024
                 soTimeout = bufferPolicy.socketTimeoutMs
             }
@@ -195,18 +196,9 @@ class LowLatencyStreamEngine(
             // 2. DESCRIBE
             sendRtsp(out, "DESCRIBE $url RTSP/1.0\r\nCSeq: 2\r\nAccept: application/sdp\r\n\r\n", "DESCRIBE")
             val desc = readRtspResponse(reader)
-            val trackPath = extractControlTrack(desc, url)
 
             // 3. SETUP (UDP unicast)
-            sendRtsp(
-                out,
-                "SETUP $trackPath RTSP/1.0\r\nCSeq: 3\r\nTransport: RTP/AVP;unicast;client_port=$clientRtpPort-$clientRtcpPort\r\n\r\n",
-                "SETUP (UDP $clientRtpPort)"
-            )
-            val setupResp = readRtspResponse(reader)
-            if (!setupResp.startsWith("RTSP/1.0 200")) {
-                throw IllegalStateException("RTSP SETUP ditolak: ${setupResp.lineSequence().firstOrNull()}")
-            }
+            val setupResp = setupAny(desc, url, "RTP/AVP;unicast;client_port=$clientRtpPort-$clientRtcpPort", out) { readRtspResponse(reader) }
             val session = extractSession(setupResp)
 
             // 4. PLAY
@@ -278,17 +270,8 @@ class LowLatencyStreamEngine(
 
             sendRtsp(out, "DESCRIBE $url RTSP/1.0\r\nCSeq: 2\r\nAccept: application/sdp\r\n\r\n", "DESCRIBE")
             val desc = readRtspTextHeader(bin)
-            val trackPath = extractControlTrack(desc, url)
 
-            sendRtsp(
-                out,
-                "SETUP $trackPath RTSP/1.0\r\nCSeq: 3\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n",
-                "SETUP (TCP 0-1)"
-            )
-            val setupResp = readRtspTextHeader(bin)
-            if (!setupResp.startsWith("RTSP/1.0 200")) {
-                throw IllegalStateException("RTSP TCP SETUP ditolak")
-            }
+            val setupResp = setupAny(desc, url, "RTP/AVP/TCP;unicast;interleaved=0-1", out) { readRtspTextHeader(bin) }
             val session = extractSession(setupResp)
             val sessionHdr = if (session.isNotEmpty()) "Session: $session\r\n" else ""
 
@@ -519,6 +502,28 @@ class LowLatencyStreamEngine(
             }
         }
         return baseUrl
+    }
+
+    private fun setupAny(sdp: String, url: String, transport: String, out: java.io.OutputStream, read: () -> String): String {
+        val ctrl = sdp.lines().map { it.trim() }.lastOrNull { it.startsWith("a=control:") }
+            ?.removePrefix("a=control:")?.trim().orEmpty()
+        val base = sdp.lines().firstOrNull { it.startsWith("Content-Base:", true) }?.substringAfter(':')?.trim()
+        val urls = listOfNotNull(
+            ctrl.takeIf { it.startsWith("rtsp://") },
+            base?.let { it.trimEnd('/') + "/" + ctrl },
+            url + "/" + ctrl,
+            extractControlTrack(sdp, url),
+            url
+        ).map { it.removeSuffix("/*").removeSuffix("*") }.distinct()
+        var status = ""
+        urls.forEachIndexed { n, u ->
+            sendRtsp(out, "SETUP $u RTSP/1.0\r\nCSeq: ${3 + n}\r\nTransport: $transport\r\nUser-Agent: SQ13Pro/1.0\r\n\r\n", "SETUP $u")
+            val r = read()
+            if (r.startsWith("RTSP/1.0 200")) return r
+            status = r.lineSequence().firstOrNull().orEmpty()
+            onLog(LogDirection.WARN, "RTSP", "SETUP $u -> $status", sdp.replace("\r\n", " | ").take(400))
+        }
+        throw IllegalStateException("RTSP SETUP ditolak: $status")
     }
 
     private fun extractSession(response: String): String {

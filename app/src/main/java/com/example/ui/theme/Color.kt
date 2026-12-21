@@ -3,15 +3,15 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // Pro Cinema Dark Palette
-val ObsidianCanvas = Color(0xFF0A0C10)
-val CarbonSurface = Color(0xFF12161D)
-val GraphiteElevated = Color(0xFF1A202A)
-val SlateBorder = Color(0xFF283140)
-val SlateBorderSubtle = Color(0xFF1D2430)
+val ObsidianCanvas = Color(0xFF08090B)
+val CarbonSurface = Color(0xFF121317)
+val GraphiteElevated = Color(0xFF1D1F25)
+val SlateBorder = Color(0xFF2E3036)
+val SlateBorderSubtle = Color(0xFF222328)
 
-val ElectricCyan = Color(0xFF00D4FF)
-val ElectricCyanDim = Color(0xFF003B4A)
-val ElectricCyanGlow = Color(0x3300D4FF)
+val ElectricCyan = Color(0xFFFFC53D)
+val ElectricCyanDim = Color(0xFF3D2E08)
+val ElectricCyanGlow = Color(0x33FFC53D)
 
 val CinemaRed = Color(0xFFFF3B4E)
 val CinemaRedDim = Color(0xFF471219)
@@ -19,7 +19,7 @@ val CinemaRedDim = Color(0xFF471219)
 val SignalEmerald = Color(0xFF00E59B)
 val SignalEmeraldDim = Color(0xFF0A3A2B)
 
-val AmberWarning = Color(0xFFFFB020)
+val AmberWarning = Color(0xFFFF8A3D)
 val AmberWarningDim = Color(0xFF402C07)
 
 val TextPrimary = Color(0xFFF2F5F9)

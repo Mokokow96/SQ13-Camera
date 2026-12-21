@@ -18,13 +18,13 @@ import java.util.Locale
 
 /**
  * Zero-permission MediaStore repository compatible with Android 7 (API 24) through Android 16 (API 36/37).
- * Saves camera snapshots to Pictures/SQ11 Cam and downloaded videos to Movies/SQ11 Cam.
+ * Saves camera snapshots to Pictures/SQ13 Cam and downloaded videos to Movies/SQ13 Cam.
  */
 class MediaStoreRepository(
     private val context: Context,
     private val networkManager: WifiNetworkManager
 ) {
-    private val albumFolder = "SQ11 Cam"
+    private val albumFolder = "SQ13 Cam"
 
     suspend fun saveBitmapSnapshot(bitmap: Bitmap): Result<Uri> = withContext(Dispatchers.IO) {
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -67,10 +67,10 @@ class MediaStoreRepository(
     ): Result<Uri> = withContext(Dispatchers.IO) {
         val url = item.downloadUrl ?: return@withContext Result.failure(IllegalArgumentException("URL unduhan tidak tersedia"))
         try {
-            val conn = networkManager.openBoundHttpConnection(url, timeoutMs = 10_000)
-            if (conn.responseCode !in 200..299) {
-                conn.disconnect()
-                return@withContext Result.failure(IllegalStateException("HTTP ${conn.responseCode}"))
+            val conn = if (url.startsWith("file:")) java.net.URL(url).openConnection() else networkManager.openBoundHttpConnection(url, timeoutMs = 10_000)
+            if (conn is java.net.HttpURLConnection && conn.responseCode !in 200..299) {
+                (conn as? java.net.HttpURLConnection)?.disconnect()
+                return@withContext Result.failure(IllegalStateException("Unduhan HTTP gagal"))
             }
             val total = conn.contentLength.toLong().coerceAtLeast(1L)
             val mime = when {
@@ -95,7 +95,7 @@ class MediaStoreRepository(
                 }
                 val uri = context.contentResolver.insert(collection, values)
                     ?: run {
-                        conn.disconnect()
+                        (conn as? java.net.HttpURLConnection)?.disconnect()
                         return@withContext Result.failure(IllegalStateException("Gagal membuat berkas MediaStore"))
                     }
                 conn.inputStream.use { inp ->
@@ -111,7 +111,7 @@ class MediaStoreRepository(
                         }
                     }
                 }
-                conn.disconnect()
+                (conn as? java.net.HttpURLConnection)?.disconnect()
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 context.contentResolver.update(uri, values, null, null)
@@ -134,7 +134,7 @@ class MediaStoreRepository(
                         }
                     }
                 }
-                conn.disconnect()
+                (conn as? java.net.HttpURLConnection)?.disconnect()
                 Result.success(Uri.fromFile(file))
             }
         } catch (e: Exception) {

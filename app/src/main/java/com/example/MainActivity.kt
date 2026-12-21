@@ -1,5 +1,8 @@
 package com.example
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.collectAsState
 import android.Manifest
 import android.content.pm.ActivityInfo
 import android.os.Build
@@ -188,33 +191,13 @@ private fun Sq11ProApp(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (!useRail && !isFullscreen) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        navItems.forEach { (dest, labelRes, icons) ->
-                            val selected = currentTab == dest
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(dest) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) icons.first else icons.second,
-                                        contentDescription = stringResource(labelRes)
-                                    )
-                                },
-                                label = { Text(stringResource(labelRes), maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag("nav_${dest.name.lowercase()}")
-                            )
-                        }
-                    }
+                    com.example.ui.components.FloatingDock(
+                        items = navItems.map { (dest, labelRes, icons) ->
+                            stringResource(labelRes) to (if (dest == currentTab) icons.first else icons.second)
+                        },
+                        selected = navItems.indexOfFirst { it.first == currentTab },
+                        onSelect = { viewModel.selectTab(navItems[it].first) }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -247,6 +230,40 @@ private fun Sq11ProApp(
                             )
                         }
                     }
+                }
+
+                androidx.compose.foundation.layout.Column(Modifier.weight(1f).fillMaxSize()) {
+                if (currentTab == AppDestination.MONITOR && !isFullscreen && connectionState is com.example.core.ConnectionState.Connected) {
+                    val cardGb by viewModel.cardGb.collectAsState()
+                    com.example.ui.components.StatusDeck(cameraStatus, sdMedia, cardGb, viewModel::cycleCardSize, viewModel::toggleInfrared)
+                }
+
+                if (connectionState != com.example.core.ConnectionState.Disconnected && !isFullscreen) {
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End
+                    ) {
+                        androidx.compose.material3.TextButton(onClick = { viewModel.connectToCamera() }) { Text("↻ Sambung ulang") }
+                        androidx.compose.material3.Button(
+                            onClick = viewModel::disconnect,
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = androidx.compose.ui.graphics.Color(0xFFD32F2F),
+                                contentColor = androidx.compose.ui.graphics.Color.White
+                            )
+                        ) { Text("Putuskan") }
+                    }
+                }
+
+                val photo by viewModel.photo.collectAsState()
+                photo?.let { bmp ->
+                    androidx.compose.ui.window.Dialog(onDismissRequest = viewModel::closePhoto) {
+                        androidx.compose.foundation.Image(bmp.asImageBitmap(), "Foto", Modifier.fillMaxWidth())
+                    }
+                }
+                val playing by viewModel.playing.collectAsState()
+                playing?.let {
+                    com.example.ui.components.SdPlayer(it.name, viewModel::attachFrameRenderer,
+                        viewModel::detachFrameRenderer, viewModel::pausePlayback, viewModel::stopPlayback)
                 }
 
                 when (currentTab) {
@@ -286,6 +303,7 @@ private fun Sq11ProApp(
                         onRefreshSd = viewModel::loadCameraSdMedia,
                         onRefreshLocal = viewModel::refreshLocalMedia,
                         onDownloadSdItem = viewModel::downloadMediaItem,
+                        onPlaySdItem = viewModel::playSdItem,
                         onDeleteSdItem = viewModel::deleteSdMediaItem,
                         onDeleteLocalItem = viewModel::deleteLocalMediaItem,
                         modifier = Modifier.weight(1f)
@@ -322,6 +340,7 @@ private fun Sq11ProApp(
                         onExportLogs = viewModel::exportLogsText,
                         modifier = Modifier.weight(1f)
                     )
+                }
                 }
             }
         }

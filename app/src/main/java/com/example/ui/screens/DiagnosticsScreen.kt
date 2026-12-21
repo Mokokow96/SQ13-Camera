@@ -134,7 +134,7 @@ fun DiagnosticsScreen(
             }
 
             // Subnet & Port Auto-Scanner
-            ProSectionCard(title = "Pemindai Subnet & Port SQ11", icon = Icons.Filled.Radar) {
+            ProSectionCard(title = "Pemindai Subnet & Port SQ13", icon = Icons.Filled.Radar) {
                 Button(
                     onClick = onRunScan,
                     enabled = !isScanning,
@@ -213,7 +213,7 @@ fun DiagnosticsScreen(
                     Row {
                         IconButton(onClick = {
                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("SQ11 Pro Logs", onExportLogs()))
+                            cb.setPrimaryClip(ClipData.newPlainText("SQ13 Pro Logs", onExportLogs()))
                         }) {
                             Icon(
                                 Icons.Filled.ContentCopy,
@@ -294,6 +294,6 @@ private fun ComparisonRow(aspect: String, oldWay: String, newWay: String) {
     Column(modifier = Modifier.padding(vertical = 5.dp)) {
         Text(text = aspect, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         Text(text = "Sports DV: $oldWay", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f))
-        Text(text = "SQ11 Pro: $newWay", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Text(text = "SQ13 Pro: $newWay", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
     }
 }

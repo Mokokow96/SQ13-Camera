@@ -1,5 +1,8 @@
 package com.example.ui
 
+import com.example.core.GpSocketCodec
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
@@ -125,7 +128,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
         appendLog(
             LogDirection.INFO,
             "SYSTEM",
-            "SQ11 Pro siap · ${networkManager.networkInfo.value.androidVersionLabel} · Engine GPCV4247 aktif",
+            "SQ13 Pro siap · ${networkManager.networkInfo.value.androidVersionLabel} · Engine GPCV4247 aktif",
             null
         )
         viewModelScope.launch {
@@ -137,6 +140,104 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         refreshLocalMedia()
+        // Otomatis: begitu HP tersambung Wi-Fi, cari kamera sendiri
+        viewModelScope.launch {
+            delay(1200)
+            networkManager.networkInfo.map { it.isWifiConnected }.distinctUntilChanged().collect { wifi ->
+                if (wifi && _connectionState.value == ConnectionState.Disconnected) scanAndAutoConnect()
+            }
+        }
+    }
+
+    private val store = application.getSharedPreferences("sq13", 0)
+    private val _cardGb = MutableStateFlow(store.getInt("cardGb", 32))
+    val cardGb: StateFlow<Int> = _cardGb.asStateFlow()
+
+    private val _playing = MutableStateFlow<CameraMediaItem?>(null)
+    val playing: StateFlow<CameraMediaItem?> = _playing.asStateFlow()
+
+    private val _photo = MutableStateFlow<Bitmap?>(null)
+    val photo: StateFlow<Bitmap?> = _photo.asStateFlow()
+    fun closePhoto() { _photo.value = null }
+
+    private fun viewPhoto(item: CameraMediaItem) {
+        viewModelScope.launch {
+            emitToast("Memuat foto...")
+            val tmp = java.io.File(getApplication<Application>().cacheDir, item.name)
+            val ok = socketClient.downloadRaw(item.index, tmp)
+            _photo.value = if (ok) android.graphics.BitmapFactory.decodeFile(tmp.path) else null
+            if (_photo.value == null) emitToast("Foto gagal dimuat")
+        }
+    }
+
+    /** Streaming video dari kartu SD tanpa mengunduh. */
+    fun playSdItem(item: CameraMediaItem) {
+        if (!item.isVideo) return viewPhoto(item)
+        val host = (_connectionState.value as? ConnectionState.Connected)?.host
+        if (host == null || !socketClient.isConnected || item.index < 0 || _cameraStatus.value.isRecording) {
+            emitToast("Putar hanya bisa saat kamera tersambung dan tidak merekam")
+            return
+        }
+        viewModelScope.launch {
+            streamEngine.stopStream()
+            socketClient.sendCommand(GpSocketCodec.buildSetMode(GpSocketCodec.MODE_PLAYBACK), "SetMode(PLAYBACK)")
+            val arg = byteArrayOf(item.index.toByte(), (item.index shr 8).toByte())
+            val ok = socketClient.sendCommand(GpSocketCodec.buildCommand(GpSocketCodec.MODE_PLAYBACK, GpSocketCodec.CMD_PLAYBACK_START, arg), "PlaybackStart(${item.index})").getOrNull()?.isAck == true
+            if (!ok) {
+                emitToast("Kamera menolak memutar video ini")
+                connectToCamera(host)
+                return@launch
+            }
+            _playing.value = item
+            val cfg = _settings.value
+            streamEngine.startStream(host, cfg.streamPort, cfg.altStreamPort, cfg.protocolProfile, cfg.transport,
+                com.example.core.BufferPolicy.STABLE, onConnected = { _, _ -> },
+                onFailed = { emitToast("Pemutaran selesai atau terputus") })
+        }
+    }
+
+    fun pausePlayback() {
+        viewModelScope.launch {
+            socketClient.sendCommand(GpSocketCodec.buildCommand(GpSocketCodec.MODE_PLAYBACK, GpSocketCodec.CMD_PLAYBACK_PAUSE), "PlaybackPause()")
+        }
+    }
+
+    fun stopPlayback() {
+        _playing.value = null
+        streamEngine.stopStream()
+        viewModelScope.launch {
+            socketClient.sendCommand(GpSocketCodec.buildCommand(GpSocketCodec.MODE_PLAYBACK, GpSocketCodec.CMD_PLAYBACK_STOP, byteArrayOf('A'.code.toByte())), "PlaybackStop()")
+            connectToCamera()
+        }
+    }
+
+    fun cycleCardSize() {
+        val sizes = listOf(4, 8, 16, 32, 64, 128)
+        _cardGb.value = sizes[(sizes.indexOf(_cardGb.value) + 1) % sizes.size]
+        store.edit().putInt("cardGb", _cardGb.value).apply()
+    }
+
+    fun toggleInfrared() {
+        val keys = Regex("""\bIR\b|infra|night|led""", RegexOption.IGNORE_CASE)
+        val item = _remoteMenuOptions.value.firstOrNull { keys.containsMatchIn(it.name) && it.options.size > 1 }
+        val id = item?.id?.let { if (it.startsWith("0x")) it.drop(2).toIntOrNull(16) else it.toIntOrNull() }
+        if (item == null || id == null) {
+            emitToast("Firmware kamera tidak menyediakan kontrol IR lewat Wi-Fi. Gunakan tombol di kamera.")
+            return
+        }
+        val on = !_cameraStatus.value.irNightVision
+        val off = item.options.firstOrNull { it.second.contains("off", true) } ?: item.options.first()
+        val value = (if (on) item.options.first { it != off } else off).first
+        val v = if (value.startsWith("0x")) value.drop(2).toIntOrNull(16) else value.toIntOrNull()
+        viewModelScope.launch {
+            val ok = v != null && socketClient.sendCommand(GpSocketCodec.buildSetMenuParam(id, 1).let {
+                // format GoPlus: ID(4) + panjang(1) + nilai(1)
+                GpSocketCodec.buildCommand(GpSocketCodec.MODE_MENU, GpSocketCodec.CMD_MENU_SET_PARAMETER,
+                    it.copyOfRange(14, 18) + byteArrayOf(1, v.toByte()))
+            }, "SetIR($on)").getOrNull()?.isAck == true
+            if (ok) _cameraStatus.update { it.copy(irNightVision = on) }
+            emitToast(if (ok) "Inframerah ${if (on) "menyala" else "mati"}" else "Kamera menolak perintah IR")
+        }
     }
 
     fun attachFrameRenderer(consumer: (Bitmap) -> Unit) {
@@ -154,6 +255,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
         _currentTab.value = tab
         if (tab == AppDestination.GALLERY) {
             refreshLocalMedia()
+            if (socketClient.isConnected && !_cameraStatus.value.isRecording) loadCameraSdMedia()
         }
     }
 
@@ -232,7 +334,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
                 connectToCamera(matchedHost)
             } else {
                 _connectionState.value = ConnectionState.Disconnected
-                appendLog(LogDirection.WARN, "SCAN", "Tidak ada kamera SQ11 terdeteksi. Periksa koneksi Wi-Fi kamera.", null)
+                appendLog(LogDirection.WARN, "SCAN", "Tidak ada kamera SQ13 terdeteksi. Periksa koneksi Wi-Fi kamera.", null)
                 emitToast("Kamera tidak ditemukan. Sambungkan HP ke Wi-Fi kamera terlebih dahulu.")
             }
         }
@@ -282,14 +384,14 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
             val controlConnected = if (cfg.protocolProfile == ProtocolProfile.HTTP_MJPEG) {
                 false
             } else {
-                socketClient.connect(host, cfg.controlPort, timeoutMs = 2200)
+                socketClient.detectFraming(host, cfg.controlPort)
             }
 
             if (controlConnected) {
                 _connectionState.value = ConnectionState.Connecting(host, "Menyiapkan preview & parameter...")
                 socketClient.prepareLivePreview()
                 val (status, _) = socketClient.queryStatus(_cameraStatus.value)
-                _cameraStatus.value = status
+                applyStatus(status)
                 viewModelScope.launch {
                     val xmlMenu = socketClient.fetchMenuXml()
                     if (xmlMenu.isNotEmpty()) {
@@ -337,6 +439,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnect() {
+        _playing.value = null
         reconnectJob?.cancel()
         statusPollJob?.cancel()
         recTimerJob?.cancel()
@@ -364,14 +467,26 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun applyStatus(new: CameraStatus) {
+        val was = _cameraStatus.value.isRecording
+        _cameraStatus.value = new.copy(recordingSeconds = if (was && new.isRecording) _cameraStatus.value.recordingSeconds else 0L)
+        if (new.isRecording && recTimerJob?.isActive != true) startRecordingTimer()
+        if (!new.isRecording) recTimerJob?.cancel()
+    }
+
     private fun startStatusPolling() {
         statusPollJob?.cancel()
         statusPollJob = viewModelScope.launch {
+            var misses = 0
             while (isActive && socketClient.isConnected) {
                 delay(4500)
-                if (!_cameraStatus.value.isRecording) {
-                    val (updated, _) = socketClient.queryStatus(_cameraStatus.value)
-                    _cameraStatus.value = updated
+                // Status rekam selalu mengikuti kamera, bukan tebakan aplikasi
+                val (updated, rtt) = socketClient.queryStatus(_cameraStatus.value)
+                if (rtt != null) applyStatus(updated)
+                misses = if (rtt == null) misses + 1 else 0
+                if (misses >= 3 && _settings.value.autoReconnect) {
+                    connectToCamera()
+                    break
                 }
             }
         }
@@ -404,7 +519,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
         val wasRecording = _cameraStatus.value.isRecording
         val connected = _connectionState.value as? ConnectionState.Connected
         if (connected == null) {
-            emitToast("Hubungkan ke kamera SQ11 terlebih dahulu")
+            emitToast("Hubungkan ke kamera SQ13 terlebih dahulu")
             return
         }
         viewModelScope.launch {
@@ -433,7 +548,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
         val cfg = _settings.value
         val connected = _connectionState.value as? ConnectionState.Connected
         if (connected == null) {
-            emitToast("Hubungkan ke kamera SQ11 terlebih dahulu")
+            emitToast("Hubungkan ke kamera SQ13 terlebih dahulu")
             return
         }
         viewModelScope.launch {
@@ -457,7 +572,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
             val result = mediaRepository.saveBitmapSnapshot(copy)
             result.fold(
                 onSuccess = {
-                    appendLog(LogDirection.INFO, "MEDIA", "Snapshot disimpan ke Pictures/SQ11 Cam", null)
+                    appendLog(LogDirection.INFO, "MEDIA", "Snapshot disimpan ke Pictures/SQ13 Cam", null)
                     emitToast("Snapshot tersimpan di Galeri HP")
                     refreshLocalMedia()
                 },
@@ -518,12 +633,14 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun formatSdCard() {
-        if (!socketClient.isConnected) {
-            emitToast("Kamera belum terhubung ke port GPSOCKET 8081")
+        val item = _remoteMenuOptions.value.firstOrNull { it.name.contains("format", true) }
+        val id = item?.id?.removePrefix("0x")?.toIntOrNull(if (item.id.startsWith("0x")) 16 else 10)
+        if (!socketClient.isConnected || id == null) {
+            emitToast("Menu Format tidak tersedia dari kamera ini")
             return
         }
         viewModelScope.launch {
-            val ok = socketClient.formatSdCard()
+            val ok = socketClient.sendCommand(GpSocketCodec.buildSetMenuParam(id, 0), "Format", timeoutMs = 15000).getOrNull()?.isAck == true
             emitToast(if (ok) "Kartu SD berhasil diformat" else "Gagal memformat kartu SD")
             if (ok) _sdMedia.value = emptyList()
         }
@@ -547,6 +664,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isLoadingSdMedia.value = true
             val list = socketClient.fetchFileList(host, cfg.streamPort)
+            _cameraStatus.update { it.copy(sdCardMounted = if (list.isNotEmpty()) true else it.sdCardMounted) }
             _sdMedia.value = list
             _isLoadingSdMedia.value = false
             if (list.isEmpty()) {
@@ -558,7 +676,11 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadMediaItem(item: CameraMediaItem) {
         viewModelScope.launch {
             _downloadProgress.update { it + (item.id to 0.01f) }
-            val result = mediaRepository.downloadCameraFile(item) { progress ->
+            val source = if (item.downloadUrl?.startsWith("gp:") == true) {
+                val tmp = java.io.File(getApplication<Application>().cacheDir, item.name)
+                if (socketClient.downloadRaw(item.index, tmp)) item.copy(downloadUrl = tmp.toURI().toString()) else item.copy(downloadUrl = null)
+            } else item
+            val result = mediaRepository.downloadCameraFile(source) { progress ->
                 _downloadProgress.update { it + (item.id to progress) }
             }
             _downloadProgress.update { it - item.id }
@@ -576,7 +698,7 @@ class Sq11ViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteSdMediaItem(index: Int, item: CameraMediaItem) {
         viewModelScope.launch {
-            val ok = socketClient.deleteFile(index)
+            val ok = socketClient.deleteFile(if (item.index >= 0) item.index else index)
             if (ok) {
                 _sdMedia.update { it.filterNot { m -> m.id == item.id } }
                 emitToast("${item.name} dihapus dari Kartu SD")

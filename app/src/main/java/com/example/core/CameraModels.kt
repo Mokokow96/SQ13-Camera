@@ -70,6 +70,7 @@ data class CameraStatus(
     val isCharging: Boolean = false,
     val sdCardMounted: Boolean? = null,
     val sdFreeMb: Long? = null,
+    val remainSeconds: Long? = null,
     val sdTotalMb: Long? = null,
     val resolution: String = "1080P 30fps",
     val loopMinutes: Int = 3,
@@ -120,7 +121,8 @@ data class CameraMediaItem(
     val sizeBytes: Long = 0L,
     val timestampText: String = "",
     val downloadUrl: String? = null,
-    val thumbnailUrl: String? = null
+    val thumbnailUrl: String? = null,
+    val index: Int = -1
 )
 
 data class LocalMediaItem(
